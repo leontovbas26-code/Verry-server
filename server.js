@@ -19,8 +19,8 @@ let users = [
 let products = [];
 let promocodes = [
     { code: 'VERRY2026', reward: 500 },
-    { code: 'LEON', 1000 },
-    { code: 'VR-X9Q2-KM8Z-999K', 9999999 }
+    { code: 'LEON', reward: 1000 },
+    { code: 'VR-X9Q2-KM8Z-999K', reward: 9999999 }
 ];
 let cart = [];
 let activeUsers = {};
