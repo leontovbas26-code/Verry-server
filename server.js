@@ -297,6 +297,64 @@ app.post('/api/ping', (req, res) => {
     res.json({ success: true, online: activeUsers.size });
 });
 
+// ============================================================
+// ОНЛАЙН-СЧЁТЧИК (SSE) — мгновенный подсчёт открытых вкладок
+// Одно открытое SSE-соединение = одна открытая вкладка сайта.
+// Как только вкладка закрывается, соединение рвётся и число
+// уменьшается сразу, без опросов по таймеру.
+// ВАЖНО: блок стоит ДО 404-заглушки, иначе роут до неё не дойдёт.
+// ============================================================
+const onlineClients = new Set();
+
+function sendOnline(res) {
+    try {
+        res.write(`data: ${JSON.stringify({ online: onlineClients.size })}\n\n`);
+    } catch {
+        onlineClients.delete(res);
+    }
+}
+
+function broadcastOnline() {
+    for (const res of onlineClients) sendOnline(res);
+}
+
+app.get('/api/online/stream', (req, res) => {
+    res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no' // чтобы прокси на Render не буферизировал события
+    });
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    onlineClients.add(res);
+    // Просим браузер переподключаться быстро, если соединение оборвалось
+    try { res.write('retry: 3000\n\n'); } catch {}
+    broadcastOnline(); // всем, включая нового: стало на 1 больше
+
+    // Пустой комментарий каждые 25 сек — держит соединение живым через прокси
+    const heartbeat = setInterval(() => {
+        try { res.write(': ping\n\n'); } catch {}
+    }, 25000);
+
+    // Снимаем клиента один раз, даже если close прилетит и от req, и от res
+    let closed = false;
+    function cleanup() {
+        if (closed) return;
+        closed = true;
+        clearInterval(heartbeat);
+        onlineClients.delete(res);
+        broadcastOnline(); // мгновенно: стало на 1 меньше
+    }
+    res.on('close', cleanup);
+    req.on('close', cleanup);
+});
+
+// Обычная проверка числа одной строчкой (не обязательна, удобна для тестов)
+app.get('/api/online', (req, res) => {
+    res.json({ online: onlineClients.size });
+});
+
 // Аккуратные JSON-ответы вместо HTML-страниц с текстом ошибки
 app.use((req, res) => res.status(404).json({ success: false, error: 'Такого эндпоинта нет' }));
 app.use((err, req, res, next) => {
